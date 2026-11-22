@@ -12,3 +12,8 @@ dist/
 # Test caches
 __pycache__/
 *.pyc
+
+# Xcode
+xcuserdata/
+/*.xcworkspace
+DerivedData/

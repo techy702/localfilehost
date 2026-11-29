@@ -1,0 +1,89 @@
+name: CVP security review
+
+# Security review using Cyber Verification Program models.
+# Authenticates with Workload Identity Federation - no API key anywhere.
+#
+# Triggers are push-to-main only, matching the federation rule:
+#   subject         repo:techy702/*
+#   ref             refs/heads/main
+#   event_name      push
+# Any other event (schedule, workflow_dispatch, pull_request) will fail the
+# token exchange. Widen the rule first if you want those.
+#
+# Repository variables (Settings > Secrets and variables > Actions > Variables):
+#   ANTHROPIC_WIF_AUDIENCE          from the Console wizard
+#   ANTHROPIC_FEDERATION_RULE_ID    fdrl_...
+#   ANTHROPIC_SERVICE_ACCOUNT_ID    svac_...
+#   ANTHROPIC_ORGANIZATION_ID       59747b8d-ca35-4f85-8623-bec97b968b81
+#   ANTHROPIC_WORKSPACE_ID          wrkspc_... for CVP-SEC
+#
+# None of these are secrets. Do not set ANTHROPIC_API_KEY in this repo - it
+# silently takes precedence over federation and the job quietly uses a key.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "**.py"
+      - "**.js"
+      - "**.mjs"
+      - "**.cjs"
+      - "**.ts"
+      - "**.tsx"
+      - "**.swift"
+      - "**.go"
+      - "**.rs"
+      - "**.rb"
+      - "**.php"
+      - "**.sh"
+      - "**.sql"
+
+permissions:
+  id-token: write        # lets the runner request an OIDC token
+  contents: read
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # full history so we can diff against the previous commit
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: pip install --quiet anthropic
+
+      - name: Mint OIDC token
+        env:
+          AUDIENCE: ${{ vars.ANTHROPIC_WIF_AUDIENCE }}
+        run: |
+          set -euo pipefail
+          response=$(curl -sS \
+            -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${AUDIENCE}")
+          echo "$response" | jq -er '.value' > "${RUNNER_TEMP}/anthropic.jwt"
+          chmod 600 "${RUNNER_TEMP}/anthropic.jwt"
+          echo "ANTHROPIC_IDENTITY_TOKEN_FILE=${RUNNER_TEMP}/anthropic.jwt" >> "$GITHUB_ENV"
+
+      - name: Review
+        env:
+          ANTHROPIC_FEDERATION_RULE_ID: ${{ vars.ANTHROPIC_FEDERATION_RULE_ID }}
+          ANTHROPIC_SERVICE_ACCOUNT_ID: ${{ vars.ANTHROPIC_SERVICE_ACCOUNT_ID }}
+          ANTHROPIC_ORGANIZATION_ID: ${{ vars.ANTHROPIC_ORGANIZATION_ID }}
+          ANTHROPIC_WORKSPACE_ID: ${{ vars.ANTHROPIC_WORKSPACE_ID }}
+          REVIEW_MODEL: claude-opus-5-5
+          BASE_REF: ${{ github.event.before }}
+        run: python3 scripts/cvp_review.py --out "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload findings
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-findings
+          path: findings.md
+          if-no-files-found: ignore

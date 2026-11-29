@@ -76,7 +76,7 @@ jobs:
           ANTHROPIC_SERVICE_ACCOUNT_ID: ${{ vars.ANTHROPIC_SERVICE_ACCOUNT_ID }}
           ANTHROPIC_ORGANIZATION_ID: ${{ vars.ANTHROPIC_ORGANIZATION_ID }}
           ANTHROPIC_WORKSPACE_ID: ${{ vars.ANTHROPIC_WORKSPACE_ID }}
-          REVIEW_MODEL: claude-opus-5-5
+          REVIEW_MODEL: claude-mythos-5-2
           BASE_REF: ${{ github.event.before }}
         run: python3 scripts/cvp_review.py --out "$GITHUB_STEP_SUMMARY"
 
